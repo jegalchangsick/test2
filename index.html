@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>학교 자리배치 앱</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <style>
+    /* 부드러운 카드 느낌 */
+    .glass {
+      background: rgba(255,255,255,0.7);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+    }
+    /* 좌석 타일 드래그 시 시각화 */
+    .dragging { opacity: 0.5; transform: scale(0.98); }
+    .drop-target { outline: 2px dashed rgba(59,130,246,0.8); outline-offset: 2px; }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-100 via-sky-100 to-teal-100 min-h-screen py-8">
+  <main class="container mx-auto px-4">
+    <!-- 헤더 -->
+    <div class="glass rounded-2xl p-6 mb-6 border border-white/60">
+      <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-4">
+        <div>
+          <h1 class="text-2xl md:text-3xl font-extrabold text-slate-800 mb-1">자리배치 앱</h1>
+          <p class="text-slate-600 mb-0">부트스트랩 + Tailwind + SweetAlert2</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+          <button id="btnRandomAssign" class="btn btn-primary shadow fw-bold">🎲 랜덤 배치</button>
+          <button id="btnShuffle" class="btn btn-outline-primary fw-bold">🔁 잠금 제외 섞기</button>
+          <button id="btnClear" class="btn btn-danger fw-bold">🗑 전체 초기화</button>
+          <button id="btnExportJSON" class="btn btn-outline-secondary">⬇️ 내보내기(JSON)</button>
+          <label class="btn btn-outline-secondary mb-0">
+            ⬆️ 불러오기(JSON)
+            <input id="fileImport" type="file" accept="application/json" hidden />
+          </label>
+          <button id="btnExportCSV" class="btn btn-outline-success">📄 CSV 내보내기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 설정 패널 -->
+    <div class="glass rounded-2xl p-6 mb-6 border border-white/60">
+      <div class="row g-3">
+        <div class="col-6 col-md-3">
+          <label class="form-label text-slate-600">행 (Rows)</label>
+          <input id="rows" type="number" class="form-control" value="4" min="1" max="10" />
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label text-slate-600">열 (Cols)</label>
+          <input id="cols" type="number" class="form-control" value="7" min="1" max="12" />
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label text-slate-600">학생 명단 (줄바꿈으로 구분)</label>
+          <textarea id="roster" class="form-control" rows="2" placeholder="예)\n1 김가람\n2 김나래\n3 김다온">1 김가람
+2 김나래
+3 김다온
+4 박도윤
+5 박서준
+6 박하린
+7 백주원
+8 서민재
+9 신하율
+10 안지후
+11 오나린
+12 유시우
+13 윤도윤
+14 이가은
+15 이하늘
+16 임서현
+17 장유진
+18 전아인
+19 정민재
+20 조윤아
+21 차현우
+22 최민준
+23 한서준
+24 홍예린
+25 김현우
+26 김수아
+27 박지후
+28 이은서
+29 최서연
+30 한도현</textarea>
+        </div>
+      </div>
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <button id="btnApplyGrid" class="btn btn-success fw-bold">그리드 적용/재생성</button>
+        <button id="btnSave" class="btn btn-outline-dark">💾 로컬 저장</button>
+      </div>
+      <p class="text-slate-500 text-sm mt-2">팁: 좌석은 드래그-앤-드롭으로 자리 교환 가능 · 🔒는 잠금 · 🚫은 사용 안함(빈자리) · 🚻는 결석 표시</p>
+    </div>
+
+    <!-- 좌석 그리드 & 사이드 -->
+    <div class="row g-3">
+      <div class="col-12 col-lg-8">
+        <div id="grid" class="grid gap-3" style="grid-template-columns: repeat(7, minmax(0, 1fr));"></div>
+      </div>
+      <div class="col-12 col-lg-4">
+        <div class="glass rounded-2xl p-4 border border-white/60">
+          <h2 class="text-lg font-bold text-slate-700 mb-3">빠른 작업</h2>
+          <div class="d-grid gap-2">
+            <button id="btnClearLocks" class="btn btn-outline-primary">🔓 모든 잠금 해제</button>
+            <button id="btnEnableAll" class="btn btn-outline-secondary">✅ 모든 좌석 사용</button>
+            <button id="btnClearAllNames" class="btn btn-outline-danger">🧹 모든 이름 지우기</button>
+          </div>
+          <hr class="my-4" />
+          <h3 class="text-base font-semibold text-slate-700 mb-2">선택 좌석 조작</h3>
+          <div class="d-grid gap-2 mb-2">
+            <button id="btnSelLock" class="btn btn-primary">🔒 선택 좌석 잠금/해제</button>
+            <button id="btnSelDisable" class="btn btn-secondary">🚫 선택 좌석 사용 안함/사용</button>
+            <button id="btnSelAbsent" class="btn btn-warning">🚻 선택 좌석 결석/복귀</button>
+            <button id="btnSelClear" class="btn btn-outline-danger">✖️ 선택 좌석 이름 지우기</button>
+          </div>
+          <p class="text-slate-500 text-sm">좌석을 클릭하면 선택됩니다. (여러 개 가능)</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <template id="seatTemplate">
+    <div class="seat glass rounded-xl p-3 border border-white/60 cursor-move select-none" draggable="true">
+      <div class="d-flex align-items-center justify-content-between">
+        <div class="flex items-center gap-2">
+          <span class="badge text-bg-light text-slate-700 font-mono seat-index"></span>
+          <span class="text-slate-700 font-bold seat-name"></span>
+        </div>
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-outline-secondary btn-lock" title="잠금"><span>🔒</span></button>
+          <button class="btn btn-outline-secondary btn-disable" title="사용 안함"><span>🚫</span></button>
+          <button class="btn btn-outline-secondary btn-absent" title="결석"><span>🚻</span></button>
+          <button class="btn btn-outline-secondary btn-edit" title="이름 편집"><span>✏️</span></button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    // ===== 상태 =====
+    const state = {
+      rows: 4,
+      cols: 7,
+      seats: [], // {id, name, locked, disabled, absent}
+      selected: new Set(),
+    };
+
+    const els = {
+      grid: document.getElementById('grid'),
+      rows: document.getElementById('rows'),
+      cols: document.getElementById('cols'),
+      roster: document.getElementById('roster'),
+      btnApplyGrid: document.getElementById('btnApplyGrid'),
+      btnRandomAssign: document.getElementById('btnRandomAssign'),
+      btnShuffle: document.getElementById('btnShuffle'),
+      btnClear: document.getElementById('btnClear'),
+      btnExportJSON: document.getElementById('btnExportJSON'),
+      btnExportCSV: document.getElementById('btnExportCSV'),
+      fileImport: document.getElementById('fileImport'),
+      btnSave: document.getElementById('btnSave'),
+      btnClearLocks: document.getElementById('btnClearLocks'),
+      btnEnableAll: document.getElementById('btnEnableAll'),
+      btnClearAllNames: document.getElementById('btnClearAllNames'),
+      btnSelLock: document.getElementById('btnSelLock'),
+      btnSelDisable: document.getElementById('btnSelDisable'),
+      btnSelAbsent: document.getElementById('btnSelAbsent'),
+      btnSelClear: document.getElementById('btnSelClear'),
+    };
+
+    // ===== 유틸 =====
+    const toast = (title, icon='success') => {
+      Swal.fire({
+        toast: true, position: 'top', showConfirmButton: false, timer: 1600, timerProgressBar: true,
+        icon, title,
+        background: 'rgba(255,255,255,0.9)',
+      });
+    };
+
+    const confirm = async (title, text, icon='warning') => {
+      const r = await Swal.fire({
+        title, text, icon,
+        showCancelButton: true,
+        confirmButtonText: '진행', cancelButtonText: '취소',
+        confirmButtonColor: '#0d6efd'
+      });
+      return r.isConfirmed;
+    };
+
+    const saveLocal = () => {
+      localStorage.setItem('seatapp_state', JSON.stringify(state));
+      toast('저장되었습니다');
+    };
+    const loadLocal = () => {
+      const raw = localStorage.getItem('seatapp_state');
+      if (!raw) return false;
+      try {
+        const saved = JSON.parse(raw);
+        Object.assign(state, saved);
+        return true;
+      } catch(err){ console.error(err); return false; }
+    };
+
+    const parseRoster = () => {
+      return els.roster.value
+        .split(/\n+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(line => line.replace(/^\d+\s*/, ''));
+    };
+
+    // ===== 그리드 생성/렌더 =====
+    function ensureSeats(){
+      const size = state.rows * state.cols;
+      if (state.seats.length !== size){
+        state.seats = Array.from({length: size}, (_, i) => ({
+          id: i, name: '', locked: false, disabled: false, absent: false,
+        }));
+      }
+    }
+
+    function applyGrid(){
+      state.rows = Math.max(1, parseInt(els.rows.value||1));
+      state.cols = Math.max(1, parseInt(els.cols.value||1));
+      ensureSeats();
+      renderGrid();
+      toast('그리드를 적용했습니다');
+    }
+
+    function renderGrid(){
+      els.grid.style.gridTemplateColumns = `repeat(${state.cols}, minmax(0, 1fr))`;
+      els.grid.innerHTML = '';
+      state.seats.forEach((seat, idx) => {
+        const tpl = document.getElementById('seatTemplate');
+        const node = tpl.content.firstElementChild.cloneNode(true);
+        const seatEl = node;
+        seatEl.dataset.id = seat.id;
+        // 스타일 상태
+        seatEl.classList.toggle('bg-white', !seat.disabled);
+        seatEl.classList.toggle('opacity-50', seat.disabled);
+        seatEl.classList.toggle('ring-2', state.selected.has(seat.id));
+        seatEl.classList.toggle('ring-blue-400', state.selected.has(seat.id));
+
+        const idxEl = seatEl.querySelector('.seat-index');
+        idxEl.textContent = `#${idx+1}`;
+
+        const nameEl = seatEl.querySelector('.seat-name');
+        nameEl.textContent = seat.name || '(비어있음)';
+        nameEl.classList.toggle('text-slate-400', !seat.name);
+
+        // 상태 배지 부가
+        if (seat.locked){
+          const b = document.createElement('span');
+          b.className = 'badge text-bg-primary ms-2'; b.textContent = '잠금';
+          nameEl.after(b);
+        }
+        if (seat.absent){
+          const b = document.createElement('span');
+          b.className = 'badge text-bg-warning ms-2'; b.textContent = '결석';
+          nameEl.after(b);
+        }
+        if (seat.disabled){
+          const b = document.createElement('span');
+          b.className = 'badge text-bg-secondary ms-2'; b.textContent = '미사용';
+          nameEl.after(b);
+        }
+
+        // 버튼들
+        seatEl.querySelector('.btn-lock').onclick = () => toggleLock(seat.id);
+        seatEl.querySelector('.btn-disable').onclick = () => toggleDisable(seat.id);
+        seatEl.querySelector('.btn-absent').onclick = () => toggleAbsent(seat.id);
+        seatEl.querySelector('.btn-edit').onclick = () => editName(seat.id);
+
+        // 선택
+        seatEl.addEventListener('click', (e) => {
+          // 버튼 클릭이면 패스
+          if (e.target.closest('.btn-group')) return;
+          if (state.selected.has(seat.id)) state.selected.delete(seat.id); else state.selected.add(seat.id);
+          renderGrid();
+        });
+
+        // DnD
+        seatEl.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', String(seat.id));
+          seatEl.classList.add('dragging');
+        });
+        seatEl.addEventListener('dragend', () => seatEl.classList.remove('dragging'));
+        seatEl.addEventListener('dragover', (e) => { e.preventDefault(); seatEl.classList.add('drop-target'); });
+        seatEl.addEventListener('dragleave', () => seatEl.classList.remove('drop-target'));
+        seatEl.addEventListener('drop', (e) => {
+          e.preventDefault(); seatEl.classList.remove('drop-target');
+          const fromId = parseInt(e.dataTransfer.getData('text/plain'));
+          const toId = seat.id;
+          swapSeats(fromId, toId);
+        });
+
+        els.grid.appendChild(node);
+      });
+    }
+
+    // ===== 좌석 조작 =====
+    function swapSeats(aId, bId){
+      if (aId === bId) return;
+      const A = state.seats[aId];
+      const B = state.seats[bId];
+      if (A.disabled || B.disabled) return toast('미사용 좌석과는 교환할 수 없어요', 'info');
+      if (A.locked || B.locked) return toast('잠금 좌석과는 교환할 수 없어요', 'info');
+      [A.name, B.name] = [B.name, A.name];
+      renderGrid();
+    }
+
+    function toggleLock(id){
+      const s = state.seats[id]; s.locked = !s.locked; renderGrid();
+    }
+    function toggleDisable(id){
+      const s = state.seats[id]; s.disabled = !s.disabled; if (s.disabled){ s.name=''; s.locked=false; s.absent=false; } renderGrid();
+    }
+    function toggleAbsent(id){
+      const s = state.seats[id]; s.absent = !s.absent; renderGrid();
+    }
+    async function editName(id){
+      const s = state.seats[id];
+      const { value: text } = await Swal.fire({
+        title: `이름 편집 (#${id+1})`, input: 'text', inputValue: s.name, inputPlaceholder: '이름을 입력하세요',
+        showCancelButton: true, confirmButtonText: '저장', cancelButtonText: '취소', inputValidator: v => (!v?.trim() ? '이름을 입력하세요' : undefined)
+      });
+      if (text !== undefined){ s.name = text.trim(); renderGrid(); }
+    }
+
+    // 선택 좌석 일괄
+    function forSelected(fn){ [...state.selected].forEach(id => fn(state.seats[id])); renderGrid(); }
+
+    // ===== 배치 알고리즘 =====
+    function randomAssign(){
+      const poolSeats = state.seats.filter(s => !s.disabled && !s.locked);
+      const roster = parseRoster();
+      const fixedNames = state.seats.filter(s => s.locked && !!s.name).map(s => s.name);
+      // 남는 이름 풀 = 명단 - 이미 고정된 이름 - 이미 배치된 잠금 아닌 이름들 제거 후 보충
+      let names = roster.filter(n => !fixedNames.includes(n));
+
+      // 이미 이름이 있는 잠금 해제 좌석은 초기화
+      poolSeats.forEach(s => { s.name = ''; });
+
+      // 셔플
+      for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [names[i], names[j]] = [names[j], names[i]]; }
+
+      // 좌석 수만큼 채우기
+      const needed = poolSeats.length;
+      if (names.length < needed){
+        toast(`명단이 ${needed - names.length}명 부족합니다`, 'info');
+      }
+      poolSeats.forEach((s, i) => { s.name = names[i] || ''; });
+      renderGrid();
+    }
+
+    function shuffleUnlocked(){
+      const unlocked = state.seats.filter(s => !s.disabled && !s.locked && !!s.name && !s.absent);
+      const names = unlocked.map(s => s.name);
+      for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [names[i], names[j]] = [names[j], names[i]]; }
+      unlocked.forEach((s, i) => s.name = names[i] || '');
+      renderGrid();
+    }
+
+    async function clearAll(){
+      const ok = await confirm('전체 초기화', '좌석 상태와 이름이 모두 지워집니다. 계속할까요?');
+      if (!ok) return;
+      state.seats.forEach(s => { s.name=''; s.locked=false; s.disabled=false; s.absent=false; });
+      state.selected.clear();
+      renderGrid();
+    }
+
+    // ===== 내보내기/불러오기 =====
+    function exportJSON(){
+      const data = JSON.stringify(state, null, 2);
+      const blob = new Blob([data], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `seatmap_${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      toast('JSON으로 내보냈습니다');
+    }
+
+    function exportCSV(){
+      const lines = ['index,row,col,name,locked,disabled,absent'];
+      state.seats.forEach((s, idx) => {
+        const r = Math.floor(idx / state.cols) + 1;
+        const c = (idx % state.cols) + 1;
+        lines.push([idx+1, r, c, `"${(s.name||'').replaceAll('"','""')}"`, s.locked, s.disabled, s.absent].join(','));
+      });
+      const blob = new Blob(["\uFEFF" + lines.join('\n')], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `seatmap_${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      toast('CSV로 내보냈습니다');
+    }
+
+    function importJSON(file){
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const obj = JSON.parse(reader.result);
+          if (!obj || !Array.isArray(obj.seats)) throw new Error('형식 오류');
+          Object.assign(state, obj);
+          els.rows.value = state.rows; els.cols.value = state.cols;
+          renderGrid();
+          toast('불러왔습니다');
+        } catch(err){ Swal.fire({icon:'error', title:'불러오기 실패', text:'JSON 형식이 맞는지 확인하세요'}); }
+      };
+      reader.readAsText(file);
+    }
+
+    // ===== 이벤트 바인딩 =====
+    els.btnApplyGrid.addEventListener('click', applyGrid);
+    els.btnRandomAssign.addEventListener('click', randomAssign);
+    els.btnShuffle.addEventListener('click', shuffleUnlocked);
+    els.btnClear.addEventListener('click', clearAll);
+    els.btnExportJSON.addEventListener('click', exportJSON);
+    els.btnExportCSV.addEventListener('click', exportCSV);
+    els.fileImport.addEventListener('change', (e)=>{ const f = e.target.files?.[0]; if (f) importJSON(f); e.target.value=''; });
+    els.btnSave.addEventListener('click', saveLocal);
+
+    els.btnClearLocks.addEventListener('click', () => { state.seats.forEach(s=>s.locked=false); renderGrid(); toast('모든 잠금을 해제했습니다','info'); });
+    els.btnEnableAll.addEventListener('click', () => { state.seats.forEach(s=>{ s.disabled=false; }); renderGrid(); toast('모든 좌석을 사용합니다','info'); });
+    els.btnClearAllNames.addEventListener('click', () => { state.seats.forEach(s=>{ if(!s.locked) s.name=''; }); renderGrid(); toast('이름을 지웠습니다','info'); });
+
+    els.btnSelLock.addEventListener('click', () => forSelected(s=> s.locked = !s.locked));
+    els.btnSelDisable.addEventListener('click', () => forSelected(s=> { s.disabled = !s.disabled; if (s.disabled){ s.name=''; s.locked=false; s.absent=false; } }));
+    els.btnSelAbsent.addEventListener('click', () => forSelected(s=> s.absent = !s.absent));
+    els.btnSelClear.addEventListener('click', () => forSelected(s=> { if(!s.locked) s.name=''; }));
+
+    // 초기화
+    if (!loadLocal()) { ensureSeats(); }
+    els.rows.value = state.rows; els.cols.value = state.cols;
+    renderGrid();
+  </script>
+</body>
+</html>
